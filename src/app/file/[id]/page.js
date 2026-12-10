@@ -107,6 +107,8 @@ const FilePage = () => {
         // A paper doc has no stored size worth showing
         !isPaper && { label: 'Size', value: formatBytes(file.size) },
         { label: 'Owner', value: file.isOwner ? 'You' : file.owner?.name || 'Unknown' },
+        // Only when someone other than the owner put the file here
+        file.addedBy && { label: 'Added by', value: file.addedBy.isYou ? 'You' : file.addedBy.name },
         { label: 'Last updated', value: formatDate(file.updatedAt) },
         { label: 'Your access', value: getRoleLabel(file.role) },
     ].filter(Boolean);
