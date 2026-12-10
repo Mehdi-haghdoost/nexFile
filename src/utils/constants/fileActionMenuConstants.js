@@ -7,8 +7,8 @@ export const getFileActionMenuItems = (item, handlers) => {
     const isFolder = !item.mimeType; // Folders don't have mimeType
     const isStarred = item.isStarred || false;
 
-    // Renaming and sharing need edit access, and the share modal applies Control permissions; the rest stays with the owner
-    const { isOwner, canEdit } = getItemPermissions(item);
+    // Renaming and sharing need edit access, and the share modal applies Control permissions; deleting follows the trash rule; the rest stays with the owner
+    const { isOwner, canEdit, canTrash } = getItemPermissions(item);
 
     const items = [
         // Quick Actions; Send appears for files only
@@ -133,7 +133,7 @@ export const getFileActionMenuItems = (item, handlers) => {
             ),
             title: 'Delete',
             section: 'manage',
-            hidden: !isOwner,
+            hidden: !canTrash,
             textColor: 'text-red-500',
             action: handlers.handleDelete
         },
