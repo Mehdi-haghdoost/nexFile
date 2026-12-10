@@ -5,6 +5,7 @@ import { verifyAccessToken } from "@/utils/auth/tokenManager";
 import { FolderService } from "@/utils/folders/folderService";
 import { createFolderSchema } from "@/utils/folders/folderValidator";
 import { OWNER_ROLE, getItemAccess, inheritRole } from "@/utils/sharing/sharingAccess";
+import { resolveAddTarget } from "@/utils/sharing/contributions";
 
 // The subfolders of a folder shared with the caller, each with the role it gives them
 const getSharedSubfolders = async (access, userId) => {
@@ -71,10 +72,28 @@ export async function POST(request) {
 
     const validatedData = createFolderSchema.parse(body);
 
+    // The caller's own parent, or a shared folder they can edit, whose owner then owns the new folder
+    const target = await resolveAddTarget(validatedData.parentFolder || null, decoded.userId);
+
+    if (!target.ok) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: target.status === 404 ? "Parent folder not found" : target.message,
+        },
+        { status: target.status }
+      );
+    }
+
     const folder = await FolderService.createFolder(
-      validatedData,
-      decoded.userId
+      target.addedBy ? { ...validatedData, addedBy: target.addedBy } : validatedData,
+      target.ownerId
     );
+
+    // In a shared folder the new folder carries the role it gives the caller there
+    const role = target.addedBy
+      ? inheritRole(target.access.role, folder, decoded.userId)
+      : OWNER_ROLE;
 
     return NextResponse.json(
       {
@@ -90,6 +109,8 @@ export async function POST(request) {
           icon: folder.icon,
           filesCount: folder.filesCount,
           subFoldersCount: folder.subFoldersCount,
+          addedBy: folder.addedBy ? folder.addedBy.toString() : null,
+          role,
           createdAt: folder.createdAt,
           updatedAt: folder.updatedAt,
         },
