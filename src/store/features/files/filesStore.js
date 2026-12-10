@@ -63,7 +63,6 @@ let latestFilesRequestId = 0;
 const useFilesStore = create((set, get) => ({
   allFiles: [],
   deletedFiles: [],
-  sharedFiles: [],
   recentFiles: [],
   uploadingFiles: [],
 
