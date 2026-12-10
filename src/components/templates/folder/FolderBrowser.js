@@ -8,6 +8,7 @@ import MoreDropdownPortal from '@/components/modules/home/actionDropdowns/MoreDr
 import FolderPageHeader from './FolderPageHeader';
 import { actionButtonsConfig } from '@/components/layouts/Home/actionButtonsConfig';
 import { useFolderDetails } from '@/hooks/folders/useFolderDetails';
+import { useCreateFolderDoc } from '@/hooks/folders/useCreateFolderDoc';
 import useModalStore from '@/store/ui/modalStore';
 import useDropdownStore from '@/store/ui/dropdownStore';
 import { getItemPermissions } from '@/utils/sharing/itemPermissions';
@@ -17,15 +18,30 @@ const FolderBrowser = ({ folderId = null }) => {
     const { folder, path, isLoading, isNotFound, error, applyUpdate } = useFolderDetails(folderId);
     const { openModal } = useModalStore();
     const { setActiveActionDropdown } = useDropdownStore();
+    const { createDoc } = useCreateFolderDoc();
 
-    const actionButtons = actionButtonsConfig['all-folders'] || [];
+    // The root level has no folder and is always the caller's own
+    const { isOwner, canEdit } = getItemPermissions(folder);
+
+    // Editors and admins of someone else's folder get only the actions that add to it
+    const isSharedFolder = Boolean(folderId && folder && !isOwner);
+    const actionSection = isSharedFolder ? 'shared-folder' : 'all-folders';
+
+    const actionButtons = actionButtonsConfig[actionSection] || [];
     const hiddenButtons = actionButtons.slice(2);
+
+    // Actions that do something directly rather than open a modal
+    const handleAction = (action) => {
+        if (action === 'newDoc') createDoc(folderId);
+    };
 
     const handleMoreItemClick = (cardId) => {
         const clickedButton = actionButtons.find((button) => button.id === cardId);
 
         if (clickedButton?.modal) {
             openModal(clickedButton.modal);
+        } else if (clickedButton?.action) {
+            handleAction(clickedButton.action);
         } else if (clickedButton?.dropdown) {
             setActiveActionDropdown(cardId);
         }
@@ -47,8 +63,8 @@ const FolderBrowser = ({ folderId = null }) => {
         );
     }
 
-    // Creating and uploading inside a folder stay with its owner; the root level is always the caller's own
-    const canAddContent = !folderId || Boolean(folder && getItemPermissions(folder).isOwner);
+    // Owners, and editors or admins of a shared folder, can add content; viewers cannot, and nobody until the folder loads
+    const canAddContent = !folderId || Boolean(folder && canEdit);
 
     // Files inside a folder are headed by that folder's name
     const fileSectionTitle = folderId ? `Files in ${folder?.name || ''}` : 'Your files';
@@ -67,7 +83,7 @@ const FolderBrowser = ({ folderId = null }) => {
 
             {canAddContent && (
                 <div className='w-full max-w-full'>
-                    <ActionButtons activeSection="all-folders" />
+                    <ActionButtons activeSection={actionSection} onAction={handleAction} />
                 </div>
             )}
 
