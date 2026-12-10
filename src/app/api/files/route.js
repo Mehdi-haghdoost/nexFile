@@ -28,6 +28,8 @@ const toFileRow = (file, role = OWNER_ROLE, addedBy = null) => ({
   mimeType: file.mimeType,
   extension: file.extension,
   url: file.url,
+  // The https address, which Open in prefers over the plain one
+  secureUrl: file.secureUrl,
   thumbnailUrl: file.thumbnailUrl,
   // The folder is populated only for the account-wide lists, so the id is kept either way
   folder: file.folder?._id || file.folder || null,
