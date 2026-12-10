@@ -5,6 +5,18 @@ import BaseModal from '@/components/layouts/Modal/BaseModal';
 import { CloseIcon } from '@/components/ui/icons';
 import useModalStore from '@/store/ui/modalStore';
 import { showSuccessToast, showErrorToast } from '@/lib/toast';
+import { copyTextToClipboard } from '@/utils/clipboard';
+import { downloadFile } from '@/utils/files/downloadFile';
+
+const isPaperDoc = (file) => file?.mimeType === 'application/paper';
+const isPdf = (file) => file?.extension?.toLowerCase() === 'pdf' || file?.mimeType === 'application/pdf';
+
+// Where a file opens for viewing: paper docs in their editor, PDFs through the checked content route, other files from storage or their in-app page
+export const getOpenUrl = (file) => {
+    if (isPaperDoc(file)) return `/paper-doc/${file.id}`;
+    if (isPdf(file)) return `/api/files/${file.id}/content`;
+    return file.secureUrl || file.url || `/file/${file.id}`;
+};
 
 const OpenInModal = () => {
     const { modals, closeModal } = useModalStore();
@@ -20,87 +32,50 @@ const OpenInModal = () => {
             return;
         }
 
-        if (data.extension?.toLowerCase() !== 'pdf' &&
-            data.mimeType !== 'application/pdf') {
-            const fileUrl = data.secureUrl || data.url;
+        // Opened without noopener in the features, which would make window.open always return null
+        const tab = window.open(getOpenUrl(data), '_blank');
 
-            if (fileUrl) {
-                window.open(fileUrl, '_blank', 'noopener,noreferrer');
-                handleClose();
-            } else {
-                showErrorToast('File URL not available');
-            }
-
+        if (!tab) {
+            showErrorToast('The browser blocked the new tab');
             return;
         }
 
-        const tab = window.open(
-            `/api/files/${data.id}/content`,
-            '_blank',
-            'noopener,noreferrer'
-        );
-
-        if (tab) {
-            handleClose();
-        } else {
-            showErrorToast('The browser blocked the new tab');
-        }
+        // The new page gets no handle back to this one
+        tab.opener = null;
+        handleClose();
     };
 
+    // Downloads through the app, which checks access first, then the browser opens it from the device
     const handleDownloadAndOpen = async () => {
+        if (!data?.id) {
+            showErrorToast('File ID not available');
+            return;
+        }
+
         try {
-            const fileUrl = data?.secureUrl || data?.url;
-
-            if (!fileUrl) {
-                showErrorToast('File URL not available');
-                return;
-            }
-
-            const response = await fetch(fileUrl);
-
-            if (!response.ok) {
-                throw new Error('Failed to fetch file');
-            }
-
-            const blob = await response.blob();
-            const objectUrl = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-
-            let fileName = data.originalName || data.name || 'download';
-
-            if (data.extension && !fileName.toLowerCase().endsWith(`.${data.extension.toLowerCase()}`)) {
-                fileName = `${fileName}.${data.extension}`;
-            }
-
-            link.href = objectUrl;
-            link.download = fileName;
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-
-            setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-
+            await downloadFile(data);
             showSuccessToast('Download started!');
             handleClose();
         } catch (error) {
-            console.error('File download failed:', error);
-            showErrorToast('Failed to download file');
+            // A dead session already redirects to login inside fetchWithAuth
+            if (error.message !== 'Session expired') {
+                showErrorToast(error.message || 'Failed to download file');
+            }
         }
     };
 
-
+    // The in-app file page, which opens only for people with access
     const handleCopyLink = async () => {
-        try {
-            if (!data?.id) {
-                showErrorToast('File ID not available');
-                return;
-            }
+        if (!data?.id) {
+            showErrorToast('File ID not available');
+            return;
+        }
 
-            const fileUrl = `${window.location.origin}/api/files/${data.id}/content`;
+        const copied = await copyTextToClipboard(`${window.location.origin}/file/${data.id}`);
 
-            await navigator.clipboard.writeText(fileUrl);
+        if (copied) {
             showSuccessToast('Link copied to clipboard!');
-        } catch (error) {
+        } else {
             showErrorToast('Failed to copy link');
         }
     };
@@ -183,7 +158,8 @@ const OpenInModal = () => {
                         </svg>
                     </button>
 
-                    {/* Download & Open */}
+                    {/* Download & Open; paper docs live in the app and have no stored file */}
+                    {!isPaperDoc(data) && (
                     <button
                         onClick={handleDownloadAndOpen}
                         className="w-full flex items-center gap-4 p-4 bg-gray-50 dark:bg-neutral-800 rounded-xl hover:bg-gray-100 dark:hover:bg-neutral-700 transition-all group"
@@ -207,6 +183,7 @@ const OpenInModal = () => {
                             <path d="M7.5 15L12.5 10L7.5 5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                         </svg>
                     </button>
+                    )}
 
                     {/* Copy Link */}
                     <button
@@ -224,7 +201,7 @@ const OpenInModal = () => {
                                 Copy Link
                             </h3>
                             <p className="text-sm text-gray-500 dark:text-neutral-400">
-                                Copy file URL to share
+                                Copy the in-app link
                             </p>
                         </div>
                         <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20" fill="none" className="text-gray-400 group-hover:translate-x-1 transition-transform">
