@@ -5,6 +5,7 @@ import { FileService } from "@/utils/files/fileService";
 import File from "@/models/File";
 import { getFileListPage, parseFileCursor, readFileListOptions } from "@/utils/files/fileListPage";
 import { OWNER_ROLE, getItemAccess, inheritRole } from "@/utils/sharing/sharingAccess";
+import { loadAddedBy } from "@/utils/sharing/contributions";
 
 // Pickers need every file the account owns, not only the folder being browsed
 const getAccountFiles = async (userId, { includeDeleted }) => {
@@ -20,7 +21,7 @@ const getAccountFiles = async (userId, { includeDeleted }) => {
 };
 
 // The fields every file list receives; folderName is filled only where the folder was looked up
-const toFileRow = (file, role = OWNER_ROLE) => ({
+const toFileRow = (file, role = OWNER_ROLE, addedBy = null) => ({
   id: file._id,
   name: file.name,
   size: file.size,
@@ -39,6 +40,8 @@ const toFileRow = (file, role = OWNER_ROLE) => ({
   createdAt: file.createdAt,
   updatedAt: file.updatedAt,
   role,
+  // Who put the file here when it was not the owner, for the "Added by" label and the trash rule
+  addedBy,
 });
 
 // Shared shape for a refused paged request
@@ -71,9 +74,11 @@ const getPagedFiles = async (userId, searchParams) => {
       })
     : await getFileListPage(userId, { ...options, folderId: folder || null, after });
 
+  const describeAddedBy = await loadAddedBy(page.files, userId);
+
   const rows = sharedAccess
-    ? page.files.map((file) => toFileRow(file, inheritRole(sharedAccess.role, file, userId)))
-    : page.files.map((file) => toFileRow(file));
+    ? page.files.map((file) => toFileRow(file, inheritRole(sharedAccess.role, file, userId), describeAddedBy(file)))
+    : page.files.map((file) => toFileRow(file, OWNER_ROLE, describeAddedBy(file)));
 
   return NextResponse.json(
     {
