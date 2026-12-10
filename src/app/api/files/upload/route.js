@@ -3,6 +3,7 @@ import connectDB from "@/lib/mongodb";
 import { verifyAccessToken } from "@/utils/auth/tokenManager";
 import File from "@/models/File";
 import Folder from "@/models/Folder";
+import { resolveAddTarget } from "@/utils/sharing/contributions";
 import {
   describeUploadError,
   resolveResourceType,
@@ -57,26 +58,22 @@ export async function POST(request) {
       );
     }
 
-    if (folderId) {
-      const folder = await Folder.findOne({
-        _id: folderId,
-        owner: decoded.userId,
-        isDeleted: false,
-      });
+    // The caller's own folder, or a shared folder they can edit, whose owner then owns the file
+    const target = await resolveAddTarget(folderId || null, decoded.userId);
 
-      if (!folder) {
-        return NextResponse.json(
-          { success: false, message: "Folder not found" },
-          { status: 404 }
-        );
-      }
+    if (!target.ok) {
+      return NextResponse.json(
+        { success: false, message: target.message },
+        { status: target.status }
+      );
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
     const extension = file.name.split(".").pop()?.toLowerCase() || "";
 
+    // Stored beside the owner's other files, since the file is theirs
     const uploadResult = await uploadBuffer(buffer, {
-      folder: `nexfile/${decoded.userId}/${folderId || "root"}`,
+      folder: `nexfile/${target.ownerId}/${folderId || "root"}`,
       resource_type: resolveResourceType(file.type),
       public_id: `${Date.now()}-${sanitizePublicId(file.name)}`,
     });
@@ -87,7 +84,8 @@ export async function POST(request) {
       mimeType: file.type || "application/octet-stream",
       size: file.size,
       extension,
-      owner: decoded.userId,
+      owner: target.ownerId,
+      addedBy: target.addedBy,
       folder: folderId || null,
       cloudinaryId: uploadResult.public_id,
       url: uploadResult.url,
@@ -122,6 +120,7 @@ export async function POST(request) {
           secureUrl: fileDoc.secureUrl,
           cloudinaryId: fileDoc.cloudinaryId,
           folder: fileDoc.folder ? fileDoc.folder.toString() : null,
+          addedBy: fileDoc.addedBy ? fileDoc.addedBy.toString() : null,
           isDeleted: fileDoc.isDeleted,
           createdAt: fileDoc.createdAt,
         },
