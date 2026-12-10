@@ -452,35 +452,6 @@ static async restoreFolder(folderId, userId) {
     }).sort({ score: { $meta: "textScore" } });
   }
 
-  static checkAccess(folder, userId, requiredPermission = "view") {
-    if (folder.owner.toString() === userId.toString()) {
-      return true;
-    }
-
-    if (folder.accessType === "regular") {
-      return true;
-    }
-
-    const userPermission = folder.sharedWith.find(
-      (share) => share.user.toString() === userId.toString()
-    );
-
-    if (!userPermission) {
-      return false;
-    }
-
-    const permissionLevels = {
-      view: 1,
-      edit: 2,
-      admin: 3,
-    };
-
-    return (
-      permissionLevels[userPermission.permission] >=
-      permissionLevels[requiredPermission]
-    );
-  }
-
   static async getFolderPath(folderId) {
     const path = [];
     let currentFolder = await Folder.findById(folderId);
