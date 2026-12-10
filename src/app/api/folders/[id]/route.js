@@ -10,6 +10,7 @@ import {
   getAccessibleFolderPath,
   getItemAccess,
 } from "@/utils/sharing/sharingAccess";
+import { canTrashAddedItem, hasContentFromOthers } from "@/utils/sharing/contributions";
 
 // The only field someone the folder is shared with may change
 const RECIPIENT_EDITABLE_FIELDS = ["name"];
@@ -181,6 +182,7 @@ export async function PATCH(request, context) {
 // Soft delete by default; ?permanent=true also destroys the subtree and its assets
 export async function DELETE(request, context) {
   let caller = {};
+  let isPermanent = false;
 
   try {
     await connectDB();
@@ -191,7 +193,7 @@ export async function DELETE(request, context) {
     const { userId, id } = caller;
 
     const { searchParams } = new URL(request.url);
-    const isPermanent = searchParams.get("permanent") === "true";
+    isPermanent = searchParams.get("permanent") === "true";
 
     const folder = isPermanent
       ? await FolderService.permanentDeleteFolder(id, userId)
@@ -205,13 +207,21 @@ export async function DELETE(request, context) {
   } catch (error) {
     // The service throws for a folder the caller does not own, which is not a server fault
     if (error.message?.includes("not found")) {
+      let access = null;
+
       try {
-        // Someone the folder is shared with is told they may not delete it, not that it is missing
-        const access = await getItemAccess(caller.id, "folder", caller.userId, { lean: true });
-        return access ? forbidden() : notFound();
+        access = await getItemAccess(caller.id, "folder", caller.userId, { lean: true });
       } catch {
         return notFound();
       }
+
+      // Whoever added the folder to someone else's folder may move it to the owner's trash, never delete it for good
+      if (!isPermanent && canTrashAddedItem(access, caller.userId)) {
+        return trashForOwner(access, caller.userId);
+      }
+
+      // Anyone else the folder is shared with is told they may not delete it, not that it is missing
+      return access ? forbidden() : notFound();
     }
 
     console.error("Delete folder error:", error);
@@ -221,3 +231,30 @@ export async function DELETE(request, context) {
     );
   }
 }
+
+// Moves a folder someone added to another person's folder into that owner's trash, if nothing inside came from anyone else
+const trashForOwner = async (access, userId) => {
+  try {
+    if (await hasContentFromOthers(access.item, userId)) {
+      return NextResponse.json(
+        { success: false, message: "Someone else has added items inside this folder, so only its owner can move it to the trash" },
+        { status: 403 }
+      );
+    }
+
+    const id = access.item._id.toString();
+    await FolderService.softDeleteFolder(id, access.item.owner);
+
+    return NextResponse.json({
+      success: true,
+      message: "Folder moved to trash",
+      folder: { id, permanent: false },
+    });
+  } catch (error) {
+    console.error("Delete added folder error:", error);
+    return NextResponse.json(
+      { success: false, message: "Internal server error" },
+      { status: 500 }
+    );
+  }
+};
