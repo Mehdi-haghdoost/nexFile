@@ -10,7 +10,7 @@ import {
   getAccessibleFolderPath,
   getItemAccess,
 } from "@/utils/sharing/sharingAccess";
-import { canTrashAddedItem, hasContentFromOthers } from "@/utils/sharing/contributions";
+import { canTrashAddedItem, hasContentFromOthers, loadAddedBy } from "@/utils/sharing/contributions";
 
 // The only field someone the folder is shared with may change
 const RECIPIENT_EDITABLE_FIELDS = ["name"];
@@ -78,6 +78,8 @@ export async function GET(request, context) {
       ? await FolderService.getFolderPath(id)
       : await getAccessibleFolderPath(folder, userId);
 
+    const describeAddedBy = await loadAddedBy([folder], userId);
+
     return NextResponse.json({
       success: true,
       folder: {
@@ -97,6 +99,7 @@ export async function GET(request, context) {
         updatedAt: folder.updatedAt,
         role,
         isOwner,
+        addedBy: describeAddedBy(folder),
       },
       path: path.map((entry) => ({
         id: entry.id.toString(),
