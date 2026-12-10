@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import Folder from "@/models/Folder";
+import User from "@/models/User";
 import connectDB from "@/lib/mongodb";
 import { verifyAccessToken } from "@/utils/auth/tokenManager";
 import { FolderService } from "@/utils/folders/folderService";
 import { createFolderSchema } from "@/utils/folders/folderValidator";
 import { OWNER_ROLE, getItemAccess, inheritRole } from "@/utils/sharing/sharingAccess";
-import { resolveAddTarget } from "@/utils/sharing/contributions";
+import { loadAddedBy, resolveAddTarget } from "@/utils/sharing/contributions";
 
 // The subfolders of a folder shared with the caller, each with the role it gives them
 const getSharedSubfolders = async (access, userId) => {
@@ -19,7 +20,7 @@ const getSharedSubfolders = async (access, userId) => {
 };
 
 // The fields every folder list receives
-const toFolderRow = ({ folder, role }) => {
+const toFolderRow = ({ folder, role, addedBy = null }) => {
   const isOwner = role === OWNER_ROLE;
 
   return {
@@ -43,6 +44,8 @@ const toFolderRow = ({ folder, role }) => {
     createdAt: folder.createdAt,
     updatedAt: folder.updatedAt,
     role,
+    // Who created the folder when it was not the owner, for the "Added by" label and the trash rule
+    addedBy,
   };
 };
 
@@ -95,6 +98,12 @@ export async function POST(request) {
       ? inheritRole(target.access.role, folder, decoded.userId)
       : OWNER_ROLE;
 
+    // Described the same way the lists describe it, so the new card shows "Added by you" at once
+    const caller = target.addedBy ? await User.findById(decoded.userId).select("name").lean() : null;
+    const addedBy = target.addedBy
+      ? { id: String(target.addedBy), name: caller?.name || "Someone", isYou: true }
+      : null;
+
     return NextResponse.json(
       {
         success: true,
@@ -109,7 +118,7 @@ export async function POST(request) {
           icon: folder.icon,
           filesCount: folder.filesCount,
           subFoldersCount: folder.subFoldersCount,
-          addedBy: folder.addedBy ? folder.addedBy.toString() : null,
+          addedBy,
           role,
           createdAt: folder.createdAt,
           updatedAt: folder.updatedAt,
@@ -182,9 +191,13 @@ export async function GET(request) {
 
       if (access && !access.isOwner) {
         const rows = await getSharedSubfolders(access, decoded.userId);
+        const describeAddedBy = await loadAddedBy(rows.map((row) => row.folder), decoded.userId);
 
         return NextResponse.json(
-          { success: true, folders: rows.map(toFolderRow) },
+          {
+            success: true,
+            folders: rows.map((row) => toFolderRow({ ...row, addedBy: describeAddedBy(row.folder) })),
+          },
           { status: 200 }
         );
       }
@@ -200,10 +213,12 @@ export async function GET(request) {
         includeDeleted,
       });
 
+    const describeAddedBy = await loadAddedBy(folders, decoded.userId);
+
     return NextResponse.json(
       {
         success: true,
-        folders: folders.map((folder) => toFolderRow({ folder, role: OWNER_ROLE })),
+        folders: folders.map((folder) => toFolderRow({ folder, role: OWNER_ROLE, addedBy: describeAddedBy(folder) })),
       },
       { status: 200 }
     );
