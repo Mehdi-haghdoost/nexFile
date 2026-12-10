@@ -1,10 +1,19 @@
 "use client";
 import React, { useEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import BaseModal from '@/components/layouts/Modal/BaseModal';
 import useModalStore from '@/store/ui/modalStore';
 import { useCreateFolder } from '@/hooks/folders/useCreateFolder';
+import { refreshFolderDetails } from '@/hooks/folders/useFolderDetails';
+
+// Only /folder/<id> names a folder, so no other route's id is mistaken for one
+const readFolderIdFromPath = (pathname = '') => {
+  const match = pathname.match(/^\/folder\/([^/?#]+)/);
+  return match ? decodeURIComponent(match[1]) : null;
+};
 
 const CreateFolderModal = () => {
+  const pathname = usePathname();
   const { isModalOpen, closeModal } = useModalStore();
   const { createFolder, validationErrors, isLoading } = useCreateFolder();
   
@@ -29,14 +38,21 @@ const CreateFolderModal = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
+    // Created inside the folder being viewed, or at the root anywhere else
+    const parentFolder = readFolderIdFromPath(pathname);
+
     const result = await createFolder({
       name: folderName,
       description: folderDescription,
       accessType: folderType,
+      ...(parentFolder ? { parentFolder } : {}),
     });
 
     if (result.success) {
       closeModal('createFolder');
+
+      // The open folder's own counts change, so its header refreshes in place
+      if (parentFolder) refreshFolderDetails();
     }
   };
 
