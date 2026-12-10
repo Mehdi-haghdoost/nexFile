@@ -5,7 +5,7 @@ import File from "@/models/File";
 import User from "@/models/User";
 import { FileService } from "@/utils/files/fileService";
 import { SHARE_ACTIONS, canPerform, checkItemAccess, getItemAccess } from "@/utils/sharing/sharingAccess";
-import { canTrashAddedItem } from "@/utils/sharing/contributions";
+import { canTrashAddedItem, loadAddedBy } from "@/utils/sharing/contributions";
 
 // The only fields someone the file is shared with may change
 const RECIPIENT_EDITABLE_FIELDS = ["originalName", "name"];
@@ -49,6 +49,7 @@ export async function GET(request, { params }) {
 
     const { item: file, role, isOwner } = result.access;
     const owner = await User.findById(file.owner).select("name email").lean();
+    const describeAddedBy = await loadAddedBy([file], userId);
 
     return NextResponse.json(
       {
@@ -70,6 +71,8 @@ export async function GET(request, { params }) {
           },
           role,
           isOwner,
+          // Who put the file here when it was not the owner
+          addedBy: describeAddedBy(file),
         },
       },
       { status: 200 }
