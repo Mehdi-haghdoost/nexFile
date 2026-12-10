@@ -1,6 +1,7 @@
 import React from 'react'
 import Link from 'next/link'
 import FileActionMenu from './FileActionMenu'
+import { getAddedByLabel } from '@/utils/sharing/itemPermissions'
 
 const FileItem = ({
     file,
@@ -12,6 +13,7 @@ const FileItem = ({
     // ✅ Determine if it's a folder or file
     const isFolder = !file.mimeType;
     const displayName = file.displayName || file.originalName || file.name || 'Unnamed';
+    const addedByLabel = getAddedByLabel(file);
 
     return (
         <li className='flex items-center min-h-[52px] py-[13px] px-3 md:px-5 gap-2 self-stretch border-b border-[#F2F2F3] dark:border-neutral-700 last:border-b-0 hover:bg-gray-50 dark:hover:bg-neutral-800/50 transition-colors'>
@@ -49,6 +51,16 @@ const FileItem = ({
                         >
                             {file.folderName}
                         </Link>
+                    )}
+                    {/* Shown only when someone other than the owner put the file here */}
+                    {addedByLabel && (
+                        <span
+                            dir='auto'
+                            title={addedByLabel}
+                            className='hidden sm:inline-block shrink-0 max-w-[45%] truncate rounded px-1.5 py-0.5 text-[11px] text-neutral-400 bg-gray-100 dark:bg-neutral-700 dark:text-neutral-300'
+                        >
+                            {addedByLabel}
+                        </span>
                     )}
                 </li>
                 
