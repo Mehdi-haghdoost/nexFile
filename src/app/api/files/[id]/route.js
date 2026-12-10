@@ -5,6 +5,7 @@ import File from "@/models/File";
 import User from "@/models/User";
 import { FileService } from "@/utils/files/fileService";
 import { SHARE_ACTIONS, canPerform, checkItemAccess, getItemAccess } from "@/utils/sharing/sharingAccess";
+import { canTrashAddedItem } from "@/utils/sharing/contributions";
 
 // The only fields someone the file is shared with may change
 const RECIPIENT_EDITABLE_FIELDS = ["originalName", "name"];
@@ -235,11 +236,15 @@ export async function DELETE(request, { params }) {
       { status: 200 }
     );
   } catch (error) {
-    console.error("Delete file error:", error);
-
     if (error.message === "File not found") {
-      // Someone the file is shared with is told they may not delete it, not that it is missing
       const access = await readDeleteAccess(request, params);
+
+      // Whoever added the file to someone else's folder may still move it to the owner's trash
+      if (canTrashAddedItem(access, readCallerId(request))) {
+        return trashForOwner(access);
+      }
+
+      // Anyone else the file is shared with is told they may not delete it, not that it is missing
       if (access) return forbidden();
 
       return NextResponse.json(
@@ -247,6 +252,9 @@ export async function DELETE(request, { params }) {
         { status: 404 }
       );
     }
+
+    // Only real failures are logged; a non-owner reaching here is expected
+    console.error("Delete file error:", error);
 
     return NextResponse.json(
       {
@@ -267,5 +275,24 @@ const readDeleteAccess = async (request, params) => {
     return userId ? await getItemAccess(id, "file", userId, { lean: true }) : null;
   } catch {
     return null;
+  }
+};
+
+// Moves a file someone added to another person's folder into that owner's trash, under the owner's id
+const trashForOwner = async (access) => {
+  try {
+    await FileService.softDeleteFile(access.item._id, access.item.owner);
+
+    return NextResponse.json(
+      { success: true, message: "File moved to trash successfully" },
+      { status: 200 }
+    );
+  } catch (error) {
+    console.error("Delete added file error:", error);
+
+    return NextResponse.json(
+      { success: false, message: "Failed to delete file" },
+      { status: 500 }
+    );
   }
 };
