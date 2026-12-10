@@ -1,5 +1,6 @@
 import File from "@/models/File";
 import Folder from "@/models/Folder";
+import User from "@/models/User";
 import { FolderService } from "@/utils/folders/folderService";
 import { SHARE_ACTIONS, canPerform, getItemAccess } from "@/utils/sharing/sharingAccess";
 
@@ -44,4 +45,20 @@ export const hasContentFromOthers = async (folder, userId) => {
   ]);
 
   return Boolean(otherFolder || otherFile);
+};
+
+// Looks up who added a batch of items in one query, and returns how to describe each one: null for the owner's own
+export const loadAddedBy = async (items, userId) => {
+  const ids = [...new Set(items.map((item) => item.addedBy).filter(Boolean).map(String))];
+  const users = ids.length ? await User.find({ _id: { $in: ids } }).select("name").lean() : [];
+  const names = new Map(users.map((user) => [String(user._id), user.name]));
+
+  return (item) =>
+    item.addedBy
+      ? {
+          id: String(item.addedBy),
+          name: names.get(String(item.addedBy)) || "Someone",
+          isYou: String(item.addedBy) === String(userId),
+        }
+      : null;
 };
