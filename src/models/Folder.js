@@ -30,6 +30,13 @@ const FolderSchema = new mongoose.Schema(
       index: true,
     },
 
+    // Who created the folder when it was not the owner, such as an editor of a shared folder; null for the owner's own folders
+    addedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
     accessType: {
       type: String,
       enum: ["regular", "specific"],
