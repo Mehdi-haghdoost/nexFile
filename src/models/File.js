@@ -45,6 +45,13 @@ const FileSchema = new mongoose.Schema(
       index: true,
     },
 
+    // Who put the file here when it was not the owner, such as an editor of a shared folder; null for the owner's own files
+    addedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
     content: {
       type: String,
       default: "",
