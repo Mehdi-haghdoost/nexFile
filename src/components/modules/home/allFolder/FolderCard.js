@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import FolderActionMenu from './FolderActionMenu';
 import { useFolderActions } from '@/hooks/folders/useFolderActions';
-import { getItemPermissions } from '@/utils/sharing/itemPermissions';
+import { getAddedByLabel, getItemPermissions } from '@/utils/sharing/itemPermissions';
 
 // Summarises what is inside without needing the folder to be opened
 const describeContents = (folder) => {
@@ -92,8 +92,9 @@ const FolderCard = ({ folder }) => {
                             <span dir='auto' className='text-xs sm:text-sm font-normal text-neutral-500 dark:text-white truncate'>
                                 {folder.name}
                             </span>
-                            <span className='text-[11px] text-neutral-300 dark:text-neutral-400 truncate'>
-                                {describeContents(folder)}
+                            <span dir='auto' className='text-[11px] text-neutral-300 dark:text-neutral-400 truncate'>
+                                {/* Who added it follows the contents when it was not the owner */}
+                                {[describeContents(folder), getAddedByLabel(folder)].filter(Boolean).join(' · ')}
                             </span>
                         </span>
                     </Link>
