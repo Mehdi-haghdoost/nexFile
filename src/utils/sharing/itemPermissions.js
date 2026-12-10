@@ -16,11 +16,24 @@ export const getItemRole = (item) => item?.role || "owner";
 export const getItemPermissions = (item) => {
   const role = getItemRole(item);
 
+  const isOwner = role === "owner";
+  const canEdit = EDIT_ROLES.includes(role);
+
   return {
     role,
-    isOwner: role === "owner",
-    canEdit: EDIT_ROLES.includes(role),
+    isOwner,
+    canEdit,
+    // The owner, or whoever added the item to someone else's folder while they can still edit there
+    canTrash: isOwner || (canEdit && item?.addedBy?.isYou === true),
   };
+};
+
+// "Added by Sima" or "Added by you" when someone other than the owner put the item there, otherwise null
+export const getAddedByLabel = (item) => {
+  const addedBy = item?.addedBy;
+  if (!addedBy || typeof addedBy !== "object") return null;
+
+  return addedBy.isYou ? "Added by you" : `Added by ${addedBy.name || "someone"}`;
 };
 
 // True when a role may rename and edit content
