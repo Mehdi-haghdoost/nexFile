@@ -6,7 +6,7 @@ import useModalStore from '@/store/ui/modalStore';
 import useDropdownStore from '@/store/ui/dropdownStore';
 import { actionButtonsConfig } from './actionButtonsConfig';
 
-const ActionButtons = ({ activeSection = 'all-folders' }) => {
+const ActionButtons = ({ activeSection = 'all-folders', onAction }) => {
   const containerRef = useRef(null);
   const moreButtonRef = useRef(null);
 
@@ -42,6 +42,13 @@ const ActionButtons = ({ activeSection = 'all-folders' }) => {
     if (clickedButton?.modal) {
       openModal(clickedButton.modal);
       closeActiveActionDropdown();
+      return;
+    }
+
+    // A button that does something directly, such as creating a doc, is handled by the page
+    if (clickedButton?.action) {
+      closeActiveActionDropdown();
+      onAction?.(clickedButton.action);
       return;
     }
 
