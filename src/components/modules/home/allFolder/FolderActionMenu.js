@@ -36,8 +36,8 @@ const FolderActionMenu = ({ folder, onRename, showOpen = true }) => {
 
     const isBusy = busyId === folder.id;
 
-    // Renaming and sharing need edit access, and the share modal applies Control permissions; moving, copying, Manage access and deleting stay with the owner
-    const { isOwner, canEdit } = getItemPermissions(folder);
+    // Renaming and sharing need edit access, and the share modal applies Control permissions; deleting follows the trash rule; moving, copying and Manage access stay with the owner
+    const { isOwner, canEdit, canTrash } = getItemPermissions(folder);
 
     const updatePosition = () => {
         if (!buttonRef.current) return;
@@ -119,7 +119,7 @@ const FolderActionMenu = ({ folder, onRename, showOpen = true }) => {
             { label: 'Copy link', onClick: handleCopyLink, icon: <CopyLinkIcon /> },
         ].filter(Boolean),
         [
-            isOwner && { label: 'Delete', onClick: () => deleteFolder(folder), icon: <RedTrashIcon />, isDestructive: true },
+            canTrash && { label: 'Delete', onClick: () => deleteFolder(folder), icon: <RedTrashIcon />, isDestructive: true },
         ].filter(Boolean),
     ].filter((group) => group.length > 0);
 
