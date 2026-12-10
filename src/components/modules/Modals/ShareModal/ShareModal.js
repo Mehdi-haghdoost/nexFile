@@ -225,26 +225,27 @@ const ShareModal = () => {
         openModal('shareSettings', { fileName, fileId, fileType, returnTo: 'shareFolder' });
     };
 
+    const showSend = canShare && invitedUsers.length > 0;
+    const showFooter = Boolean(you?.canManageSettings) || showSend;
+
     return (
         <BaseModal isOpen={isOpen} onClose={handleClose} width='520px'>
-            <div className="w-full">
-                <ShareModalHeader onClose={handleClose} isLoading={isSending} fileName={fileName} fileType={fileType} />
+            {/* Fits inside the modal's height limit; only the middle part scrolls */}
+            <div className="w-full flex flex-col min-h-0">
+                <div className="flex-shrink-0">
+                    <ShareModalHeader onClose={handleClose} isLoading={isSending} fileName={fileName} fileType={fileType} />
+                </div>
 
                 {!fileId ? (
                     <p className='text-sm text-neutral-300 dark:text-neutral-300'>Choose a file or folder to share first.</p>
                 ) : (
                     <form
-                        className="flex flex-col items-start gap-4 sm:gap-6 self-stretch"
+                        className="flex flex-col flex-auto min-h-0 self-stretch"
                         onSubmit={(event) => { event.preventDefault(); handleSend(); }}
                     >
-                        {access && !canShare && (
-                            <p className='self-stretch text-xs text-neutral-300 dark:text-neutral-300 rounded-lg border border-[#E1E0E5] dark:border-neutral-600 px-3 py-2'>
-                                Only the owner, or people allowed by this {fileType}'s Control permissions, can add people.
-                            </p>
-                        )}
-
+                        {/* Kept above the scrolling part, so its results open over the content instead of being cut off */}
                         {canShare && (
-                            <>
+                            <div className="flex-shrink-0 pb-4 sm:pb-6">
                                 <UserSearchBox
                                     searchTerm={searchTerm}
                                     handleSearchChange={(event) => setSearchTerm(event.target.value)}
@@ -255,77 +256,94 @@ const ShareModal = () => {
                                     handleSelectUser={handleSelectUser}
                                     searchContainerRef={searchContainerRef}
                                 />
-
-                                <InvitedUsersList
-                                    invitedUsers={invitedUsers}
-                                    roleOptions={roleOptions}
-                                    onRoleChange={handleInviteRoleChange}
-                                    onRemove={handleInviteRemove}
-                                    disabled={isSending}
-                                />
-
-                                {invitedUsers.length > 0 && (
-                                    <div className='flex flex-col gap-1 self-stretch'>
-                                        <div className='flex justify-between items-center'>
-                                            <label htmlFor='share-note' className='text-xs text-neutral-300 dark:text-white'>Add a note (optional)</label>
-                                            <span className='text-[11px] text-neutral-300'>{shareNote.length}/{NOTE_MAX_LENGTH}</span>
-                                        </div>
-                                        <textarea
-                                            id='share-note'
-                                            dir='auto'
-                                            value={shareNote}
-                                            maxLength={NOTE_MAX_LENGTH}
-                                            disabled={isSending}
-                                            onChange={(event) => setShareNote(event.target.value)}
-                                            placeholder='Write a note for everyone you are inviting...'
-                                            className='h-[72px] sm:h-[84px] py-2 px-3 rounded-lg border border-[#E1E0E5] bg-white dark:bg-neutral-800 dark:border-neutral-600 outline-0 text-xs sm:text-sm text-neutral-500 dark:text-neutral-200 resize-none'
-                                        />
-                                        <div className='flex justify-end mt-2'>
-                                            <button
-                                                type='submit'
-                                                disabled={isSending}
-                                                className='flex justify-center items-center gap-2 h-9 sm:h-8 px-4 sm:px-6 rounded-lg border border-[#5749BF] bg-gradient-primary shadow-[0_4px_8px_0_rgba(0,0,0,0.16)] text-xs sm:text-sm font-medium text-white disabled:opacity-50 hover:opacity-90 transition-opacity'
-                                            >
-                                                {isSending ? (
-                                                    <>
-                                                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                                                        Sending...
-                                                    </>
-                                                ) : (
-                                                    'Send'
-                                                )}
-                                            </button>
-                                        </div>
-                                    </div>
-                                )}
-                            </>
+                            </div>
                         )}
 
-                        <ShareLinkSection shareLink={shareLink} isLoading={isCopying} handleCopyLink={handleCopyLink} />
+                        {/* Scrollable content */}
+                        <div className="flex flex-col items-start gap-4 sm:gap-6 flex-auto min-h-0 overflow-y-auto overscroll-contain custom-scrollbar pr-2 -mr-2">
+                            {access && !canShare && (
+                                <p className='self-stretch text-xs text-neutral-300 dark:text-neutral-300 rounded-lg border border-[#E1E0E5] dark:border-neutral-600 px-3 py-2'>
+                                    Only the owner, or people allowed by this {fileType}'s Control permissions, can add people.
+                                </p>
+                            )}
 
-                        <AccessControlSection
-                            access={access}
-                            isLoading={isLoading}
-                            error={error}
-                            onRetry={reload}
-                            onChangeRole={handleChangeRole}
-                            onRemove={handleRemove}
-                            busyUserId={busyUserId}
-                        />
+                            {canShare && (
+                                <>
+                                    <InvitedUsersList
+                                        invitedUsers={invitedUsers}
+                                        roleOptions={roleOptions}
+                                        onRoleChange={handleInviteRoleChange}
+                                        onRemove={handleInviteRemove}
+                                        disabled={isSending}
+                                    />
 
-                        {/* Manage access stays with the owner */}
-                        {you?.canManageSettings && (
-                            <div className='flex justify-between items-center self-stretch mt-1 sm:mt-2'>
-                                <button
-                                    type='button'
-                                    onClick={handleOpenSettings}
-                                    disabled={isSending}
-                                    aria-label='Manage access settings'
-                                    title='Manage access'
-                                    className='flex justify-center items-center w-7 h-7 sm:w-8 sm:h-8 gap-1 rounded-lg border border-[#ECECEE] bg-white shadow-light disabled:opacity-50 dark:bg-dark-gradient dark:border-dark-border hover:bg-gray-50 dark:hover:bg-neutral-700 transition-colors'
-                                >
-                                    <SettingsIcon />
-                                </button>
+                                    {invitedUsers.length > 0 && (
+                                        <div className='flex flex-col gap-1 self-stretch'>
+                                            <div className='flex justify-between items-center'>
+                                                <label htmlFor='share-note' className='text-xs text-neutral-300 dark:text-white'>Add a note (optional)</label>
+                                                <span className='text-[11px] text-neutral-300'>{shareNote.length}/{NOTE_MAX_LENGTH}</span>
+                                            </div>
+                                            <textarea
+                                                id='share-note'
+                                                dir='auto'
+                                                value={shareNote}
+                                                maxLength={NOTE_MAX_LENGTH}
+                                                disabled={isSending}
+                                                onChange={(event) => setShareNote(event.target.value)}
+                                                placeholder='Write a note for everyone you are inviting...'
+                                                className='h-[72px] sm:h-[84px] shrink-0 py-2 px-3 rounded-lg border border-[#E1E0E5] bg-white dark:bg-neutral-800 dark:border-neutral-600 outline-0 text-xs sm:text-sm text-neutral-500 dark:text-neutral-200 resize-none'
+                                            />
+                                        </div>
+                                    )}
+                                </>
+                            )}
+
+                            <ShareLinkSection shareLink={shareLink} isLoading={isCopying} handleCopyLink={handleCopyLink} />
+
+                            <AccessControlSection
+                                access={access}
+                                isLoading={isLoading}
+                                error={error}
+                                onRetry={reload}
+                                onChangeRole={handleChangeRole}
+                                onRemove={handleRemove}
+                                busyUserId={busyUserId}
+                            />
+                        </div>
+
+                        {/* Footer: always visible, whatever the scroll position */}
+                        {showFooter && (
+                            <div className='flex-shrink-0 flex items-center gap-3 self-stretch pt-4 sm:pt-6'>
+                                {/* Manage access stays with the owner */}
+                                {you?.canManageSettings && (
+                                    <button
+                                        type='button'
+                                        onClick={handleOpenSettings}
+                                        disabled={isSending}
+                                        aria-label='Manage access settings'
+                                        title='Manage access'
+                                        className='flex justify-center items-center w-7 h-7 sm:w-8 sm:h-8 gap-1 rounded-lg border border-[#ECECEE] bg-white shadow-light disabled:opacity-50 dark:bg-dark-gradient dark:border-dark-border hover:bg-gray-50 dark:hover:bg-neutral-700 transition-colors'
+                                    >
+                                        <SettingsIcon />
+                                    </button>
+                                )}
+
+                                {showSend && (
+                                    <button
+                                        type='submit'
+                                        disabled={isSending}
+                                        className='ml-auto flex justify-center items-center gap-2 h-9 sm:h-8 px-4 sm:px-6 rounded-lg border border-[#5749BF] bg-gradient-primary shadow-[0_4px_8px_0_rgba(0,0,0,0.16)] text-xs sm:text-sm font-medium text-white disabled:opacity-50 hover:opacity-90 transition-opacity'
+                                    >
+                                        {isSending ? (
+                                            <>
+                                                <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                                                Sending...
+                                            </>
+                                        ) : (
+                                            'Send'
+                                        )}
+                                    </button>
+                                )}
                             </div>
                         )}
                     </form>
