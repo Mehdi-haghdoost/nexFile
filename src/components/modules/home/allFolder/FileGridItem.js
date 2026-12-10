@@ -1,7 +1,10 @@
 import Link from "next/link";
 import FileActionMenu from "./FileActionMenu";
+import { getAddedByLabel } from "@/utils/sharing/itemPermissions";
 
 const FileGridItem = ({ file, isSelected, onSelect }) => {
+  const addedByLabel = getAddedByLabel(file);
+
   return (
     <div className="flex flex-col gap-3 p-4 rounded-lg border border-[#F2F2F3] dark:border-neutral-700 bg-white dark:bg-neutral-800 hover:border-primary-200 dark:hover:border-primary-500/30 transition-all group">
       <div className="flex items-center justify-between">
@@ -39,6 +42,13 @@ const FileGridItem = ({ file, isSelected, onSelect }) => {
         >
           {file.folderName}
         </Link>
+      )}
+
+      {/* Shown only when someone other than the owner put the file here */}
+      {addedByLabel && (
+        <p dir="auto" title={addedByLabel} className="-mt-2 text-xs text-neutral-400 dark:text-neutral-300 truncate text-center">
+          {addedByLabel}
+        </p>
       )}
 
       <div className="flex items-center justify-center gap-2 text-xs text-neutral-400 dark:text-neutral-300">
