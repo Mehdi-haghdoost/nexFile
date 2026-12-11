@@ -93,6 +93,11 @@ const FolderSchema = new mongoose.Schema(
         type: String,
         default: null,
       },
+      // Random token in the public address; null while the item has no link
+      token: {
+        type: String,
+        default: null,
+      },
       accessLevel: {
         type: String,
         enum: ['anyone', 'invited', 'team'],
@@ -201,6 +206,12 @@ FolderSchema.index({ "sharedWith.user": 1 });
 
 // ✅ NEW: Index for share link expiration queries
 FolderSchema.index({ "shareLink.isExpirationEnabled": 1, "shareLink.expirationDate": 1 });
+
+// Finds an item by its public link token; items without a link are left out, so their null tokens never clash
+FolderSchema.index(
+  { "shareLink.token": 1 },
+  { unique: true, partialFilterExpression: { "shareLink.token": { $type: "string" } } }
+);
 
 const Folder = mongoose.models.Folder || mongoose.model("Folder", FolderSchema);
 
