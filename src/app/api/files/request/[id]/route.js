@@ -1,7 +1,18 @@
 import { NextResponse } from "next/server";
 import connectDB from "@/lib/mongodb";
-import { verifyAccessToken } from "@/utils/auth/tokenManager";
-import { FileRequestService } from "@/utils/fileRequests/fileRequestService";
+import { requireUser } from "@/utils/auth/requireUser";
+import { FileRequestError, FileRequestService } from "@/utils/fileRequests/fileRequestService";
+
+const jsonError = (message, status) =>
+  NextResponse.json({ success: false, message }, { status });
+
+// A known refusal keeps its status and message; anything else is logged and kept from the browser
+const handleError = (error, context, fallback) => {
+  if (error instanceof FileRequestError) return jsonError(error.message, error.status);
+
+  console.error(`${context} error:`, error);
+  return jsonError(fallback, 500);
+};
 
 // PATCH /api/files/request/[id]
 // body: { status: 'opened' | 'closed' }
@@ -9,42 +20,19 @@ export async function PATCH(request, { params }) {
   try {
     await connectDB();
 
-    const token = request.cookies.get("token")?.value;
-    if (!token) {
-      return NextResponse.json(
-        { success: false, message: "Unauthorized" },
-        { status: 401 }
-      );
-    }
-
-    const decoded = verifyAccessToken(token);
-    if (!decoded?.userId) {
-      return NextResponse.json(
-        { success: false, message: "Invalid token" },
-        { status: 401 }
-      );
-    }
+    const { userId, response } = requireUser(request);
+    if (response) return response;
 
     const { id } = await params;
-    const { status } = await request.json();
 
-    if (!["opened", "closed"].includes(status)) {
-      return NextResponse.json(
-        { success: false, message: "Invalid status" },
-        { status: 400 }
-      );
-    }
+    // A body that is not JSON is treated as empty, so the status check answers it
+    const { status } = await request.json().catch(() => ({}));
 
-    await FileRequestService.updateStatus(id, decoded.userId, status);
+    const updated = await FileRequestService.updateStatus(id, userId, status);
 
-    return NextResponse.json({ success: true }, { status: 200 });
+    return NextResponse.json({ success: true, request: updated }, { status: 200 });
   } catch (error) {
-    console.error("Update file request error:", error);
-    const code = error.message?.includes("not found") ? 404 : 500;
-    return NextResponse.json(
-      { success: false, message: error.message || "Failed to update request" },
-      { status: code }
-    );
+    return handleError(error, "Update file request", "Failed to update the request. Please try again.");
   }
 }
 
@@ -53,32 +41,14 @@ export async function DELETE(request, { params }) {
   try {
     await connectDB();
 
-    const token = request.cookies.get("token")?.value;
-    if (!token) {
-      return NextResponse.json(
-        { success: false, message: "Unauthorized" },
-        { status: 401 }
-      );
-    }
-
-    const decoded = verifyAccessToken(token);
-    if (!decoded?.userId) {
-      return NextResponse.json(
-        { success: false, message: "Invalid token" },
-        { status: 401 }
-      );
-    }
+    const { userId, response } = requireUser(request);
+    if (response) return response;
 
     const { id } = await params;
-    await FileRequestService.deleteRequest(id, decoded.userId);
+    await FileRequestService.deleteRequest(id, userId);
 
     return NextResponse.json({ success: true }, { status: 200 });
   } catch (error) {
-    console.error("Delete file request error:", error);
-    const code = error.message?.includes("not found") ? 404 : 500;
-    return NextResponse.json(
-      { success: false, message: error.message || "Failed to delete request" },
-      { status: code }
-    );
+    return handleError(error, "Delete file request", "Failed to delete the request. Please try again.");
   }
 }
