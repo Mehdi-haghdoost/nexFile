@@ -46,6 +46,7 @@ const FileRequestSchema = new mongoose.Schema(
     description: {
       type: String,
       trim: true,
+      maxlength: 1000,
       default: "",
     },
     owner: {
@@ -60,12 +61,11 @@ const FileRequestSchema = new mongoose.Schema(
       required: true,
     },
 
-    // Unique token used to build the public upload link
+    // Unique token used to build the public upload link; unique already gives it an index
     token: {
       type: String,
       required: true,
       unique: true,
-      index: true,
     },
 
     status: {
