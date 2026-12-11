@@ -2,80 +2,133 @@ import { hashPassword, verifyPassword } from "@/utils/auth/hashPassword";
 import { OrganizationService } from "@/utils/admin/organizationService";
 import Membership from "@/models/Membership";
 import Organization from "@/models/Organization";
+import {
+  LINK_ACCESS_LEVELS,
+  LINK_DEFAULT_EXPIRY_DAYS,
+  LINK_PASSWORD_MAX_LENGTH,
+  LINK_PASSWORD_MIN_LENGTH,
+} from "@/utils/constants/publicLinkConstants";
 
-// Default lifetime applied when the org requires expiry but none was given
-const DEFAULT_EXPIRY_DAYS = 30;
+// A date with no time, as a date picker sends it
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+// A refusal caused by the settings themselves, safe to show to the owner as it is
+export class LinkPolicyError extends Error {}
+
+// A switch must be on or off; anything else is refused instead of guessed
+const readSwitch = (value, label) => {
+  if (value === undefined || value === null) return false;
+  if (typeof value !== "boolean") throw new LinkPolicyError(`${label} must be on or off`);
+  return value;
+};
+
+// A full date and time is kept as sent; a bare date lasts until the end of that day, so today stays valid
+const readExpiry = (value) => {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string" && !(value instanceof Date)) return undefined;
+
+  const text = typeof value === "string" ? value.trim() : value;
+  const date = new Date(typeof text === "string" && DATE_ONLY.test(text) ? `${text}T23:59:59.999Z` : text);
+
+  return Number.isNaN(date.getTime()) ? undefined : date;
+};
 
 export class LinkPolicy {
-  // Validate incoming share-link settings against the org's security policy,
-  // and normalize them (hashing the password, filling a default expiry).
-  static async applyToShareLink(userId, incoming = {}) {
+  // True when the organization's external sharing setting forbids links anyone can open
+  static isPublicLinkBlocked(policy) {
+    return policy?.externalSharing === "Email only" || policy?.externalSharing === "Disabled";
+  }
+
+  // Validates link settings against the owner's organization policy and normalizes them;
+  // the current link's password hash is kept when the owner saves without typing a new one
+  static async applyToShareLink(userId, incoming = {}, existing = null) {
     const policy = await OrganizationService.getSecurityPolicyForUser(userId);
+    const settings = incoming && typeof incoming === "object" ? incoming : {};
 
-    let {
-      accessLevel,
-      isExpirationEnabled,
-      expirationDate,
-      isPasswordEnabled,
-      password,
-      disableDownloads,
-    } = incoming;
+    const accessLevel = settings.accessLevel ?? "anyone";
+    if (!LINK_ACCESS_LEVELS.includes(accessLevel)) {
+      throw new LinkPolicyError("Choose who can open the link");
+    }
 
-    // Public links are blocked when external sharing disallows them
-    const publicLinksBlocked =
-      policy.externalSharing === "Email only" || policy.externalSharing === "Disabled";
+    const isExpirationEnabled = readSwitch(settings.isExpirationEnabled, "Expiration");
+    const isPasswordEnabled = readSwitch(settings.isPasswordEnabled, "Password protection");
+    const disableDownloads = readSwitch(settings.disableDownloads, "Disable downloads");
 
-    if (accessLevel === "anyone" && publicLinksBlocked) {
-      throw new Error(
+    if (accessLevel === "anyone" && this.isPublicLinkBlocked(policy)) {
+      throw new LinkPolicyError(
         `Your organization's external sharing policy (${policy.externalSharing}) does not allow public links`
       );
     }
 
-    // Organization requires every share link to be password protected
-    if (policy.linkPassword) {
-      if (!isPasswordEnabled) {
-        throw new Error(
-          "Your organization requires every share link to have a password"
-        );
-      }
-      if (!password || password.length < 4) {
-        throw new Error("Link password must be at least 4 characters");
+    if (policy.linkPassword && !isPasswordEnabled) {
+      throw new LinkPolicyError("Your organization requires every share link to have a password");
+    }
+
+    if (policy.linkExpiration && !isExpirationEnabled) {
+      throw new LinkPolicyError("Your organization requires every share link to have an expiration date");
+    }
+
+    // Stored hashed, never in plain text
+    let hashedPassword = null;
+    if (isPasswordEnabled) {
+      const { password } = settings;
+
+      if (password !== undefined && password !== null && password !== "") {
+        if (typeof password !== "string") throw new LinkPolicyError("The link password must be text");
+        if (password.length < LINK_PASSWORD_MIN_LENGTH) {
+          throw new LinkPolicyError(`Link password must be at least ${LINK_PASSWORD_MIN_LENGTH} characters`);
+        }
+        if (password.length > LINK_PASSWORD_MAX_LENGTH) {
+          throw new LinkPolicyError(`Link password can't be longer than ${LINK_PASSWORD_MAX_LENGTH} characters`);
+        }
+        hashedPassword = await hashPassword(password);
+      } else if (existing?.isPasswordEnabled && existing.password) {
+        hashedPassword = existing.password;
+      } else {
+        throw new LinkPolicyError("Enter a password for the link");
       }
     }
 
-    // Organization requires every share link to expire
-    if (policy.linkExpiration) {
-      if (!isExpirationEnabled) {
-        throw new Error(
-          "Your organization requires every share link to have an expiration date"
-        );
-      }
-      if (!expirationDate) {
-        // Apply a sensible default rather than rejecting outright
-        const fallback = new Date(Date.now() + DEFAULT_EXPIRY_DAYS * 86400000);
-        expirationDate = fallback.toISOString();
-      }
-    }
+    let expirationDate = null;
+    if (isExpirationEnabled) {
+      const parsed = readExpiry(settings.expirationDate);
+      if (parsed === undefined) throw new LinkPolicyError("Choose a valid expiration date");
 
-    // Reject dates already in the past
-    if (isExpirationEnabled && expirationDate) {
-      if (new Date(expirationDate) <= new Date()) {
-        throw new Error("Expiration date must be in the future");
-      }
-    }
+      // The organization's rule fills a default rather than refusing outright
+      expirationDate =
+        parsed ?? (policy.linkExpiration ? new Date(Date.now() + LINK_DEFAULT_EXPIRY_DAYS * 86400000) : null);
 
-    // Store the link password hashed, never in plain text
-    const hashedPassword =
-      isPasswordEnabled && password ? await hashPassword(password) : null;
+      if (!expirationDate) throw new LinkPolicyError("Choose an expiration date");
+      if (expirationDate <= new Date()) throw new LinkPolicyError("Expiration date must be in the future");
+    }
 
     return {
-      accessLevel: accessLevel || "anyone",
-      isExpirationEnabled: Boolean(isExpirationEnabled),
-      expirationDate: isExpirationEnabled && expirationDate ? new Date(expirationDate) : null,
-      isPasswordEnabled: Boolean(isPasswordEnabled && hashedPassword),
+      accessLevel,
+      isExpirationEnabled,
+      expirationDate,
+      isPasswordEnabled,
       password: hashedPassword,
-      disableDownloads: Boolean(disableDownloads),
+      disableDownloads,
     };
+  }
+
+  // Checked on every visit, so a policy switched on later also closes links made before it
+  static async checkPolicyAtVisit(ownerId, shareLink) {
+    const policy = await OrganizationService.getSecurityPolicyForUser(ownerId);
+
+    if (shareLink?.accessLevel === "anyone" && this.isPublicLinkBlocked(policy)) {
+      return { ok: false, reason: "The owner's organization doesn't allow public links" };
+    }
+
+    if (policy.linkPassword && !shareLink?.isPasswordEnabled) {
+      return { ok: false, reason: "The owner's organization requires a password on every link" };
+    }
+
+    if (policy.linkExpiration && !(shareLink?.isExpirationEnabled && shareLink?.expirationDate)) {
+      return { ok: false, reason: "The owner's organization requires every link to expire" };
+    }
+
+    return { ok: true };
   }
 
   // Which of these user ids belong to the owner's organization?
